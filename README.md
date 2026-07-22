@@ -353,3 +353,85 @@ Contributions are welcome! Feel free to open issues or submit pull requests.
 
 MIT-0
 
+
+
+## Cleanup
+
+To avoid ongoing charges, delete all AWS resources when you're done with the project.
+
+### Step 1: Empty the S3 Bucket
+
+CDK cannot delete a non-empty S3 bucket. Empty it first:
+
+```bash
+# Get your bucket name from the CDK deployment outputs, then run:
+aws s3 rm s3://<your-bucket-name> --recursive
+```
+
+### Step 2: Destroy the CDK Stack
+
+```bash
+cdk destroy
+```
+
+This removes all provisioned resources, including:
+- Lambda functions and layers
+- SQS queues (including the dead-letter queue)
+- OpenSearch Serverless collection and index
+- ECS cluster, task definitions, and services
+- CloudFront distributions
+- Cognito User Pool
+- EventBridge rules and scheduler
+- VPC and associated networking resources
+- IAM roles and policies
+
+> **Note**: The S3 bucket will only be deleted if it was emptied in Step 1. CDK will skip bucket deletion and display a warning otherwise.
+
+### Step 3: Remove Secrets Manager Secrets
+
+CDK schedules secrets for deletion with a 7-day recovery window by default. To delete them immediately:
+
+```bash
+# List secrets created by this project
+aws secretsmanager list-secrets --query "SecretList[?contains(Name, 'MCPServerAPIKey')].Name" --output text
+
+# Delete each secret immediately (no recovery window)
+aws secretsmanager delete-secret \
+  --secret-id <secret-name> \
+  --force-delete-without-recovery
+```
+
+### Step 4: Clean Up CloudWatch Log Groups
+
+Lambda and ECS log groups are not automatically deleted. Remove them to stop log storage charges:
+
+```bash
+# List log groups created by this project (replace 'insights-test' with your project_name)
+aws logs describe-log-groups \
+  --log-group-name-prefix "/aws/lambda/insights-test" \
+  --query "logGroups[*].logGroupName" --output text
+
+aws logs describe-log-groups \
+  --log-group-name-prefix "/ecs/insights-test" \
+  --query "logGroups[*].logGroupName" --output text
+
+# Delete each log group
+aws logs delete-log-group --log-group-name <log-group-name>
+```
+
+### Step 5: Verify Cleanup
+
+Confirm that all resources have been removed:
+
+```bash
+# Check for remaining CloudFormation stacks
+aws cloudformation list-stacks \
+  --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE \
+  --query "StackSummaries[?contains(StackName, 'insights')].StackName"
+
+# Check for remaining OpenSearch Serverless collections
+aws opensearchserverless list-collections \
+  --query "collectionSummaries[*].name"
+```
+
+> **Cost reminder**: OpenSearch Serverless has a minimum charge even when idle. Make sure the collection is deleted to stop billing.
